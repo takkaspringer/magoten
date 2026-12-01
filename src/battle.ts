@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { battleBase, box, dogTail, fleaArt, label, poly, toolArt } from './art'
 import { captain, challengeLimit, combo, feverDuration, levels, scout } from './data'
 import type { ClaspSpec, ItchSpec, Point, TownPerson } from './data'
@@ -81,6 +82,8 @@ export class Battle {
   private message?: { text: string; left: number; priority: number }
   private reaction = 0
   private tool: Point = {x: 312, y: 273}
+  private trail: (Point & { time: number })[] = []
+  private swing: (Point & { time: number }) | undefined
   private gesture?: Gesture
   private bursts: Burst[] = []
   private fleas: Flea[]=[]
@@ -123,6 +126,8 @@ export class Battle {
     this.companionHint=undefined
     this.lastInput=this.elapsed
     this.bursts=[]
+    this.trail=[]
+    this.swing=undefined
     this.loadBoard(this.act.board)
     if(this.actIndex===2) {
       this.charge=Math.min(100,this.charge+35)
@@ -364,6 +369,8 @@ export class Battle {
     const cover=this.covers.find(s=>!s.opened&&Math.abs(s.x-at.x)<35&&Math.abs(s.y-at.y)<23)
     this.gesture={start:p,last:p,itch,cover,extent:0,distance:0,drag:false,started:this.elapsed}
     this.tool=p
+    this.trail.length=0
+    this.swing=undefined
   }
 
   move(p: Point) {
@@ -375,6 +382,13 @@ export class Battle {
     g.distance+=distance(g.last,p)
     g.last=p
     if(distance(g.start,p)>7 || g.distance>12) g.drag=true
+    if(g.drag && !this.reduced()) {
+      const tip=this.trail.at(-1)
+      if(!tip||distance(tip,p)>5) {
+        this.trail.push({...p,time:this.elapsed})
+        if(this.trail.length>7) this.trail.shift()
+      }
+    }
     if(g.cover) {
       if(!g.cover.opened&&(p.x-g.start.x)*g.cover.direction>=22&&Math.abs(p.y-g.start.y)<30) {
         g.cover.opened=true
@@ -446,6 +460,7 @@ export class Battle {
     this.move(p)
     this.gesture=undefined
     if(g.drag || this.done) return
+    this.swing={...p,time:this.elapsed}
     p={x:p.x-this.dogShake,y:p.y}
     const hit=this.fleas.filter(f=>f.phase==='land'&&f.time>=0&&(!f.emerged||g.started>=this.elapsed-f.time-1e-6))
       .map(f=>({ f, at:this.location(f) }))
@@ -542,6 +557,12 @@ export class Battle {
     const shake=reduced?0:this.dogShake
     box(c,this.person.id==='dog'?'#374e44':'#253b3d',0,0,384,344)
     c.drawImage(this.base,shake,ease)
+    if(this.feverTime>0) box(c,'#ffd27919',0,0,384,344)
+    if(!reduced&&(this.person.id==='royal'||this.person.id==='luruka')&&this.elapsed<.7) {
+      c.globalAlpha=(1-this.elapsed/.7)*.38
+      box(c,'#20142d',0,0,384,344)
+      c.globalAlpha=1
+    }
     if(this.person.id==='dog') {
       dogTail(c,this.elapsed,shake)
       if(this.dogMotion>=3.15) {
@@ -690,7 +711,7 @@ export class Battle {
         box(c,'#ffe1a5',x+offset-4,y+ease+8,5,2)
       }
       if(king) {
-        if(this.elapsed<1.65||f.strikes>0) {
+        if(!reduced&&(this.elapsed<1.65||f.strikes>0)) {
           const orbit=this.elapsed*3
           for(let i=0;i<5;i++) {
             const phase=orbit+i*1.26
@@ -700,7 +721,11 @@ export class Battle {
         for(const offset of [-1,1]) box(c,'#c57c9b',x+offset*22,y+ease-height-6,5,3)
       }
       if(f.spec.emperor) emperorArt(c,x,y+ease-height)
-      else fleaArt(c,x,y+ease-height,captain||king,king?1.72:1)
+      else {
+        const pose=reduced?0:f.phase==='warning'?.7+Math.sin(f.time*24)*.22:f.phase==='jump'?-.6:Math.max(0,1-f.time*8)*.65
+        const tilt=!reduced&&f.phase==='jump'?Math.sin(f.time*9)*(king?.07:.14):0
+        fleaArt(c,x,y+ease-height,captain||king,king?1.72:1,tilt,pose,king?Math.min(2,f.strikes):0)
+      }
     }
     if(this.companionHint&&this.companionHint.until>this.elapsed) {
       paw(c,clamp(this.companionHint.x-28,18,366),clamp(this.companionHint.y-21,22,321))
@@ -729,6 +754,33 @@ export class Battle {
       paw(c,40,282)
       paw(c,345,282)
     }
+    if(!reduced) {
+      for(const sample of this.trail) {
+        const age=this.elapsed-sample.time
+        if(age>.2) continue
+        c.globalAlpha=(1-age/.2)*.66
+        box(c,this.feverTime>0?'#ffd494':'#fff2b7',sample.x-3,sample.y-1,7,2)
+        box(c,'#ffe2a0',sample.x,sample.y-3,2,6)
+      }
+      c.globalAlpha=1
+    }
+    const splash=this.feverTime>feverDuration-.85?'かきかきフィーバー！'
+      :this.elapsed<1.23?this.person.id==='royal'?'ノミ魔王':this.person.id==='luruka'?'ノミ皇帝':undefined:undefined
+    if(splash) {
+      box(c,'#302740ed',38,14,308,29)
+      box(c,'#c48882',38,14,308,2)
+      box(c,'#c48882',38,41,308,2)
+      label(c,splash,192,29,'#ffdfa4',18)
+    }
+    const swing=this.swing?this.elapsed-this.swing.time:1
+    if(!reduced&&this.swing&&swing<.17) {
+      const {x,y}=this.swing
+      const spread=7+swing*86
+      for(let i=0;i<7;i++) {
+        const angle=-2.75+i*.31
+        box(c,i%2?'#ffe19c':'#fff7ce',x+Math.cos(angle)*spread,y+Math.sin(angle)*spread,3,2)
+      }
+    }
     const linger=this.demon&&this.done&&this.finishTime<.42
     if(!this.done||linger) {
       const {x,y}=this.tool
@@ -741,9 +793,15 @@ export class Battle {
         box(c,'#fff4b1',x+10,y,5,1)
       }
       c.globalAlpha=this.gesture?1:.73
-      toolArt(c,clamp(tx,6,356),clamp(ty,12,305),!!this.gesture)
+      toolArt(c,clamp(tx,6,356),clamp(ty,12,305),!!this.gesture,!reduced?(swing<.17?Math.sin(swing*Math.PI/.17)*.24:this.gesture?.drag?Math.sin(this.elapsed*38)*.08:0):0)
       c.globalAlpha=1
     } else {
+      if(!reduced&&this.finishTime<1.1) {
+        for(let i=0;i<17;i++) {
+          const t=this.finishTime, x=192+Math.sin(i*2.3)*(25+t*117), y=180-t*(76+i%7*12)+t*t*97
+          box(c,i%3===0?'#ffd483':i%2?'#f7a698':'#a6e5c7',x,y,2+i%3,3)
+        }
+      }
       label(c,'✦',123,75,'#ffd98f',17)
       label(c,'✦',267,91,'#ffd98f',21)
       if(this.demon&&this.finishTime>.15) victoryArt(c,this.person,this.finishTime,reduced)
@@ -815,7 +873,7 @@ export class Battle {
     c.textBaseline='middle'
     c.lineWidth=3
     c.strokeStyle='#352738'
-    c.strokeText('いま！',x,y-24)
+    c.strokeText(tr('いま！'),x,y-24)
     label(c,'いま！',x,y-24,rim,12)
   }
 

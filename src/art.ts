@@ -1,5 +1,6 @@
 import { buildings, cityY, districts, gate, railings, treeSpots, world } from './data'
 import type { Point, TownPerson } from './data'
+import { language, tr } from './i18n'
 
 type Ink = CanvasRenderingContext2D
 export type Camera = Point & { w: number; h: number }
@@ -42,19 +43,19 @@ export function label(c: Ink, value: string, x: number, y: number, color = '#fff
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillStyle = color
-  c.fillText(value, Math.round(x), Math.round(y))
+  c.fillText(tr(value), Math.round(x), Math.round(y), Math.min(c.canvas.width-16, Math.max(56, 2*Math.min(x,c.canvas.width-x)-12)))
 }
 
 const grain = (a: number, b: number) => ((Math.imul(a + 19, 247681) ^ Math.imul(b + 7, 1103515245)) >>> 3) % 101
 
-export function hero(c: Ink, x: number, y: number, frame: number, facing = 1, scale = 1, proud = false) {
+export function hero(c: Ink, x: number, y: number, frame: number, facing = 1, scale = 1, proud = false, blink = false) {
   c.save()
   c.translate(Math.round(x), Math.round(y))
   c.scale(facing * scale, scale)
   const step = frame % 2 === 0 ? 0 : 2
   box(c, '#17272680', -13, -3, 26, 5)
   poly(c, '#482c38', [-4,-27,-11,-26,-16,-11,-20,-5,-9,-5,1,-10,3,-23])
-  poly(c, '#af4545', [-5,-25,-10,-23,-14,-11,-17,-7,-8,-7,-1,-12,1,-23])
+  poly(c, '#af4545', [-5,-25,-10,-23,-14-step,-11,-17-step,-7,-8,-7,-1,-12,1,-23])
   poly(c, '#e56850', [-8,-23,-10,-16,-13,-10,-9,-10,-3,-24])
   box(c, edge, -7, -10 + step, 6, 10 - step)
   box(c, edge, 3, -10 - step, 6, 10)
@@ -70,20 +71,20 @@ export function hero(c: Ink, x: number, y: number, frame: number, facing = 1, sc
   poly(c, wood, [-5,-13,-5,-37,-7,-40,-7,-44,-6,-44,-6,-39,-1,-39,-1,-47,0,-47,0,-40,5,-40,5,-46,6,-46,6,-40,10,-41,11,-40,8,-34,6,-30,6,-13])
   box(c, light, -4, -36, 2, 20)
   box(c, '#c37850', 4, -31, 2, 16)
-  box(c, '#342730', -2, -28, 2, 3)
-  box(c, '#342730', 3, -28, 2, 3)
+  box(c, '#342730', -2, -28, 2, blink?1:3)
+  box(c, '#342730', 3, -28, 2, blink?1:3)
   box(c, '#9a4f47', 0, -23, 4, 2)
   box(c, '#f6bc73', -2, -17, 4, 1)
   c.restore()
 }
 
-export function fleaArt(c: Ink, x: number, y: number, captain = false, scale = 1, angle = 0) {
+export function fleaArt(c: Ink, x: number, y: number, captain = false, scale = 1, angle = 0, pose = 0, phase = 0) {
   c.save()
   c.translate(Math.round(x), Math.round(y))
   c.rotate(angle)
-  c.scale(scale, scale)
-  const shade = captain ? '#633451' : '#573969'
-  const hi = captain ? '#ba5883' : '#8c62a2'
+  c.scale(scale*(1+pose*.1),scale*(1-pose*.15))
+  const shade = phase===2?'#6c2947':phase===1?'#62385f':captain?'#633451':'#573969'
+  const hi = phase===2?'#f08586':phase===1?'#d87f9c':captain?'#ba5883':'#8c62a2'
   box(c, '#282237', -11, -1, 23, 4)
   box(c, '#30243a', -9, 3, 4, 5)
   box(c, '#30243a', 6, 2, 4, 5)
@@ -254,6 +255,7 @@ function palace(c: Ink) {
 }
 
 let terrain: HTMLCanvasElement | undefined
+let terrainLanguage: ReturnType<typeof language>
 function mapBase() {
   const out = document.createElement('canvas')
   out.width = world.w
@@ -354,14 +356,15 @@ function dogArt(c: Ink,x: number,y: number,frame: number,well: boolean,facing=1)
   c.restore()
 }
 
-export function personArt(c: Ink, p: TownPerson, x: number, y: number, frame: number, well: boolean, bubble = true) {
+export function personArt(c: Ink, p: TownPerson, x: number, y: number, frame: number, well: boolean, bubble = true, talking = false) {
   if(p.id==='dog') {
     dogArt(c,x,y,frame,well)
     if(!well) label(c,'わんっ！',x,y-43,'#ffe2a8',11)
     return
   }
   const twist = well ? 0 : [-1,0,2][frame % 3]
-  const bob = well ? 0 : frame % 3 === 1 ? -2 : 0
+  const bob = well ? (frame%29===12?-1:0) : frame % 3 === 1 ? -2 : 0
+  const eyeHeight=frame%31>=29?1:2
   const waving = well && bubble && p.id==='baker'
   const saluting = well && bubble && p.id==='guard'
   const [base, hi, shade] = p.shirt
@@ -377,9 +380,9 @@ export function personArt(c: Ink, p: TownPerson, x: number, y: number, frame: nu
   box(c,'#3d3038',x-9+twist,y-43+bob,18,18)
   box(c,p.hair,x-8+twist,y-42+bob,16,10)
   box(c,'#e8ab82',x-6+twist,y-36+bob,12,9)
-  box(c,'#382c33',x-4+twist,y-34+bob,2,2)
-  box(c,'#382c33',x+3+twist,y-34+bob,2,2)
-  box(c,well?'#774d49':'#9a5350',x-1+twist,y-29+bob,4,well?1:2)
+  box(c,'#382c33',x-4+twist,y-34+bob,2,eyeHeight)
+  box(c,'#382c33',x+3+twist,y-34+bob,2,eyeHeight)
+  box(c,well?'#774d49':'#9a5350',x-1+twist,y-29+bob,4,talking?(frame%3===1?3:1):well?1:2)
   if(p.id==='baker') {
     box(c,'#e7d3a8',x-9+twist,y-42+bob,18,5)
     box(c,'#f2e8cf',x-7+twist,y-47+bob,13,7)
@@ -448,15 +451,18 @@ function bunting(c: Ink,x: number,y: number,clock: number) {
   }
 }
 
-type TownEffects = { gateOpening: number; follower?: Point & { facing: number }; legendary?: boolean; proud?: boolean }
+type TownEffects = { gateOpening: number; follower?: Point & { facing: number }; legendary?: boolean; proud?: boolean; reduced?: boolean; speaker?: string }
 
 export function town(c: Ink, camera: Camera, player: Point, villagers: TownPerson[], saved: string[], clock: number, moving: boolean, facing: number, effects: TownEffects) {
-  terrain ??= mapBase()
+  if(!terrain||terrainLanguage!==language()) {
+    terrain=mapBase()
+    terrainLanguage=language()
+  }
   c.drawImage(terrain, camera.x,camera.y,camera.w,camera.h,0,0,camera.w,camera.h)
   const drawables = [
     ...buildings.map(b=>({y:b.y+b.h,x:b.x+b.w/2,draw:()=>house(c,b)})),
     ...treeSpots.map(p=>({...p,draw:()=>tree(c,p.x,p.y)})),
-    ...villagers.filter(p=>p.id!=='dog'||!effects.follower).map(p=>({...p.at,draw:()=>personArt(c,p,p.at.x,p.at.y,Math.floor(clock*7),saved.includes(p.id))})),
+    ...villagers.filter(p=>p.id!=='dog'||!effects.follower).map(p=>({...p.at,draw:()=>personArt(c,p,p.at.x,p.at.y,Math.floor(clock*7),saved.includes(p.id),true,!effects.reduced&&effects.speaker===p.id)})),
     { x: 276, y: 693+cityY, draw: () => fountain(c) },
     { x: gate.x+gate.w/2, y: gate.y+46, draw: () => house(c,gate,effects.gateOpening) },
     {...player,draw:()=>{
@@ -466,7 +472,9 @@ export function town(c: Ink, camera: Camera, player: Point, villagers: TownPerso
           box(c,'#fbe18c',player.x+Math.cos(angle)*23,player.y-24+Math.sin(angle)*22,3,3)
         }
       }
-      hero(c,player.x,player.y,moving?Math.floor(clock*9):0,facing,1,effects.proud)
+      const gait=moving?Math.floor(clock*9):0
+      const bounce=effects.reduced?0:Math.round(Math.sin(clock*(moving?16:3))*(moving?1.5:1))
+      hero(c,player.x,player.y+bounce,gait,facing,1,effects.proud,!effects.reduced&&clock%4.3>4.14)
     }},
   ]
   const follower=effects.follower
@@ -662,9 +670,10 @@ export function battleBase(c: Ink, p: TownPerson) {
   }
 }
 
-export function toolArt(c: Ink,x: number,y: number,active: boolean) {
+export function toolArt(c: Ink,x: number,y: number,active: boolean, tilt=0) {
   c.save()
   c.translate(Math.round(x),Math.round(y))
+  c.rotate(tilt)
   const tone=active?light:wood
   poly(c,edge,[-8,4,-10,-3,-8,-11,-5,-11,-5,-5,-3,-5,-3,-14,1,-14,1,-6,4,-6,4,-13,8,-13,8,-5,11,-7,14,-4,10,5,7,7,44,48,44,55,37,58,0,13])
   poly(c,tone,[-6,3,-8,-3,-7,-8,-6,-5,-6,-3,-1,-3,-1,-12,0,-12,0,-4,6,-4,6,-11,7,-11,7,-3,11,-5,12,-4,8,4,4,6,42,49,42,54,38,55,1,11])

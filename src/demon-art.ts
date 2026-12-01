@@ -1,3 +1,4 @@
+import { language } from './i18n'
 import { box, fleaArt, hero, label, personArt, poly } from './art'
 import type { Camera } from './art'
 import { people } from './data'
@@ -76,6 +77,7 @@ function sign(c: Ink,x: number,y: number,text: string) {
 }
 
 let terrain: HTMLCanvasElement|undefined
+let terrainLanguage: ReturnType<typeof language>
 function map() {
   const out=document.createElement('canvas')
   out.width=demonWorld.w
@@ -195,7 +197,10 @@ function creature(c: Ink,p: TownPerson,x: number,y: number,t: number,well: boole
 
 export function demonTown(c: Ink,cam: Camera,player: Point,saved: string[],clock: number,moving: boolean,facing: number,
   companion?: Point,subdued=false,ending?: {line: number; time: number}) {
-  terrain ??= map()
+  if(!terrain||terrainLanguage!==language()) {
+    terrain=map()
+    terrainLanguage=language()
+  }
   c.drawImage(terrain,cam.x,cam.y,cam.w,cam.h,0,0,cam.w,cam.h)
   c.save()
   c.translate(-cam.x,-cam.y)
@@ -232,7 +237,7 @@ export function demonTown(c: Ink,cam: Camera,player: Point,saved: string[],clock
       const lean=p.id==='knight'&&!saved.includes('knight')&&!subdued?Math.round(Math.sin(clock*7)*3):0
       return {y:p.at.y+step,draw:()=>creature(c,p,p.at.x+lean,p.at.y+step,artTime,saved.includes(p.id))}
     }),
-    {y:player.y,draw:()=>hero(c,player.x,player.y,moving?Math.floor(clock*9):0,facing)},
+    {y:player.y,draw:()=>hero(c,player.x,player.y+(subdued?0:Math.round(Math.sin(clock*(moving?16:3)))),moving?Math.floor(clock*9):0,facing,1,false,!subdued&&clock%4.3>4.14)},
   ]
   if(companion) actors.push({y:companion.y,draw:()=>personArt(c,dog,companion.x,companion.y,Math.floor(artTime*11),true)})
   if(saved.includes('kerberos')) {

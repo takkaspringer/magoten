@@ -1,4 +1,6 @@
 import './style.css'
+import { language, localize, setLanguage, tr } from './i18n'
+import { ambient, magonoteScene, titleScene } from './presentation'
 import { backdrop, fleaArt, hero, personArt, town } from './art'
 import type { Camera } from './art'
 import { Audio } from './audio'
@@ -12,7 +14,7 @@ import { crownPop, demonEndingArt, demonTown, kingdomArrival, waitingScene } fro
 import { cast, defaults, load, persist, recordRescue } from './save'
 import type { Score } from './save'
 
-type Screen = 'title' | 'intro' | 'town' | 'battle' | 'result' | 'ending' | 'summary' | 'arrival' | 'demon-title' | 'knight-story' | 'demon-ending' | 'demon-summary' | 'dog-ticket'
+type Screen = 'title' | 'magonote' | 'intro' | 'town' | 'battle' | 'result' | 'ending' | 'summary' | 'arrival' | 'demon-title' | 'knight-story' | 'demon-ending' | 'demon-summary' | 'dog-ticket'
 type Panel = 'pause' | 'help' | 'settings' | 'journal'
 type Result = { person: TownPerson; score: Score; notice: string; record: boolean; mode: BattleMode }
 
@@ -37,6 +39,7 @@ let panelBack: Panel | undefined
 let dialogue: { person: TownPerson; kind: 'entry' | 'talk' | 'locked'; line: number } | undefined
 let newConfirm=false
 let intro=0
+let explanation=0
 let ending=0
 let arrivalLine=0
 let realm: Realm='kingdom'
@@ -65,8 +68,8 @@ const app=document.querySelector<HTMLElement>('#app')!
 app.innerHTML=`
   <div class="game-shell">
     <header class="masthead">
-      <div class="wordmark"><span class="mark" aria-hidden="true"></span><span>マゴテン</span></div>
-      <span class="credit">果糖 <span aria-hidden="true">/</span> ShipLab Hackathon</span>
+      <div class="wordmark"><span class="mark" aria-hidden="true"></span><span id="mast-title">マゴテン</span></div>
+      <span class="credit" id="mast-credit">製作者　美味しい果糖</span>
     </header>
     <section id="game" class="game" aria-label="マゴテンのゲーム画面">
       <div class="stage">
@@ -87,10 +90,13 @@ const panels=document.querySelector<HTMLElement>('#panels')!
 const battleUi=document.querySelector<HTMLElement>('#battle-ui')!
 
 const button=(action: string, title: string, style='')=>`<button type="button" class="button ${style}" data-action="${action}">${title}</button>`
-const timeText=(s: number)=> Math.floor(s/60)+'分'+String(Math.floor(s%60)).padStart(2,'0')+'秒'
+const timeText=(s: number)=> {
+  const minutes=Math.floor(s/60), seconds=String(Math.floor(s%60)).padStart(2,'0')
+  return language()==='ja'?minutes+'分'+seconds+'秒':minutes+'m '+seconds+'s'
+}
 const accuracy=(s: Score)=> Math.round(100*s.hits/(s.hits+s.misses))+'%'
 const stars=(n: number)=>'★'.repeat(n)+'☆'.repeat(3-n)
-const pointsText=(n: number)=>n.toLocaleString('ja-JP')
+const pointsText=(n: number)=>n.toLocaleString(language()==='ja'?'ja-JP':'en-US')
 
 function resetInput() {
   keys.clear()
@@ -114,7 +120,7 @@ function releasePad() {
 
 function sizeCanvas() {
   const mobile=narrow.matches
-  const townScene=screen!=='title'&&screen!=='intro'
+  const townScene=screen!=='title'&&screen!=='intro'&&screen!=='magonote'
   if(screen==='battle') { canvas.width=384; canvas.height=344 }
   else if(townScene) { canvas.width=mobile?320:520; canvas.height=mobile?400:320 }
   else { canvas.width=mobile?320:640; canvas.height=mobile?460:360 }
@@ -151,7 +157,8 @@ function startNew() {
   protectedPerson=''
   returnPosition=undefined
   intro=0
-  go('intro')
+  explanation=0
+  go('magonote')
 }
 
 function resume() {
@@ -310,7 +317,7 @@ function resultUi() {
     : score.misses? '白い足元が見えたときにたたくと、精度が上がります。'
     : 'ノミの着地を待つ間にこすると、時間を縮められます。'
   return `<div class="scene-shade"><section class="result-card" aria-label="救出結果">
-    <div class="speaker">${person.district}の${person.name}</div>
+    <div class="speaker">${tr(person.district)}${language()==="ja"?"の":" · "}${tr(person.name)}</div>
     <h2>救出成功！</h2>
     <div class="stars" aria-label="星 ${score.stars}">${stars(score.stars)}</div>
     <div class="result-stats"><div><span>タイム</span><strong>${timeText(score.seconds)}</strong></div>
@@ -331,7 +338,7 @@ function summaryUi() {
     <div class="speaker">エンディング</div><h2>背中に、平和が戻った。</h2>
     <p>助けた人 <strong>${people.filter(p=>save.rescued.includes(p.id)).length} / ${people.length}</strong> <span class="summary-lv">Lv ${level()+1}</span></p>
     <ul class="summary-list">${people.map(p=>{const s=save.best[p.id];return s?`<li><strong>${p.name}</strong><span>${stars(s.stars)}</span><span>${timeText(s.seconds)}</span></li>`:''}).join('')}</ul>
-    <p class="staff-credit"><strong>スタッフクレジット</strong><br>企画・制作　果糖</p>
+    <p class="staff-credit"><strong>スタッフクレジット</strong><br>製作者　美味しい果糖</p>
     <p class="level-up">背中の勇者モード 解放！</p>
     ${button('challenge','60秒スコアアタック','primary')}
     ${button('back-town','街へもどる','primary')}
@@ -356,10 +363,24 @@ function journalUi() {
     ${button('close','もどる','primary')}`
 }
 
+function languageButtons() {
+  return '<div class="languages" role="group" aria-label="'+tr('言語')+'">' +
+    ([['ja','日本語'],['en','English']] as const).map(([key,name])=>
+      '<button type="button" lang="'+key+'" class="button quiet" data-action="lang-'+key+'" aria-pressed="'+(language()===key)+'">'+name+'</button>').join('') + '</div>'
+}
+
 function render() {
+  document.documentElement.lang=language()
+  document.documentElement.classList.toggle('reduce-motion',subdued())
+  document.title=tr('マゴテン')+' | '+tr('製作者　美味しい果糖')
+  document.querySelector('#mast-title')!.textContent=tr('マゴテン')
+  document.querySelector('meta[name=description]')!.setAttribute('content',tr('孫の手に転生した勇者が、村人の背中を救うドット絵アクション。'))
+  document.querySelector('#mast-credit')!.textContent=tr('製作者　美味しい果糖')
+  game.setAttribute('aria-label',tr('マゴテンのゲーム画面'))
   game.dataset.screen=screen
   game.dataset.powered=String(screen==='battle'&&battle?.canUseFever===true)
   game.dataset.acts=String(screen==='battle'&&!!battle?.act)
+  game.dataset.fever=String(screen==='battle'&&(battle?.feverTime??0)>0)
   battleUi.hidden=screen!=='battle'
   battleStatus=''
   switch(screen) {
@@ -372,8 +393,16 @@ function render() {
               ${allRescued()?button('challenge','背中の勇者モード','primary'):''}
               ${button('start','はじめる',save.started?'':'primary')}
               <div class="sub-actions">${button('help','あそびかた','quiet')}${save.started?button('journal','図鑑・記録','quiet'):''}${button('settings','せってい','quiet')}</div>`}
-        </div></div>`
+        </div>${languageButtons()}</div>`
       footer.textContent=''
+      break
+    case 'magonote':
+      overlay.innerHTML=button('skip','スキップ','quiet story-skip')+
+        `<section class="magonote-copy"><h2>孫の手ってなに？</h2><p>${[
+          '孫の手とは、自分の手では届かない背中のかゆいところをかくための道具です。',
+          'しかし、今回あなたは……', 'その孫の手に転生してしまった！'
+        ][explanation]}</p>${button('next','つぎへ <span aria-hidden="true">▶</span>','primary story-next')}</section>`
+      footer.textContent='タップ、クリック、Enterで進む'
       break
     case 'intro':
       overlay.innerHTML=bubble(intro===3?'パン屋':'勇者',opening[intro],'next',true)
@@ -399,7 +428,7 @@ function render() {
     }
     case 'demon-summary':
       overlay.innerHTML=`<div class="demon-finale"><div><h2>魔王編 クリア</h2>
-        <p>王国も魔界も、背中かきは予約制。</p>
+        <p>王国も魔界も、背中かきは予約制。</p><p class="staff-credit">製作者　美味しい果糖</p>
         ${button('back-town','ふたつの世界を歩く','primary')}${button('title','タイトルへ','quiet')}</div></div>`
       footer.textContent=''
       break
@@ -446,6 +475,7 @@ function render() {
       overlay.innerHTML=summaryUi()
       footer.textContent=''
   }
+  for(const region of [overlay,battleUi,footer]) localize(region)
   renderPanel()
 }
 
@@ -473,14 +503,6 @@ function renderPanel() {
       <dt>背中をかく</dt><dd>光るところを押したまま、左右か上下に短く往復。</dd>
       <dt>かきかきフィーバー</dt><dd>Lv5から、ゲージが満ちたらボタンかFキーで発動。</dd>
       </dl>
-      <details lang="en">
-        <summary>Quick start (English)</summary>
-        <dl class="instructions">
-          <dt>Move</dt><dd>Use the arrow keys, WASD, or the on-screen pad. Walk up to the baker to begin.</dd>
-          <dt>Hit fleas</dt><dd>Click or tap when a flea lands and white marks appear.</dd>
-          <dt>Scratch itches</dt><dd>Drag back and forth over a glowing spot.</dd>
-        </dl>
-      </details>
       ${button('close','もどる','primary')}`
   } else if(panel==='journal') {
     title='図鑑・記録'
@@ -491,10 +513,11 @@ function renderPanel() {
       <input type="range" name="music" min="0" max="100" value="${Math.round(save.music*100)}"></label>
       <label class="volume">効果音 <output id="effects-value">${Math.round(save.effects*100)}%</output>
       <input type="range" name="effects" min="0" max="100" value="${Math.round(save.effects*100)}"></label>
-      <label class="motion-setting"><input type="checkbox" name="subdued" ${save.subdued?'checked':''}>演出ひかえめ</label>${button('close','もどる','primary')}`
+      <label class="motion-setting"><input type="checkbox" name="subdued" ${save.subdued?'checked':''}>演出ひかえめ</label>${languageButtons()}${button('close','もどる','primary')}`
   }
   panels.innerHTML=`<div class="modal"><section class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
     <h2 id="panel-title">${title}</h2>${content}</section></div>`
+  localize(panels)
   panels.querySelector<HTMLElement>('button')?.focus({preventScroll:true})
 }
 
@@ -506,34 +529,36 @@ function updateBattleUi() {
     battle.feverReady,battle.charge,feverLeft,battle.challenge?battle.timeLeft:0,battle.points,battle.chain].join('|')
   if(next===battleStatus) return
   battleStatus=next
-  document.querySelector('#flea-count')!.textContent=`あと ${battle.remainingFleas}匹`
-  document.querySelector('#itch-count')!.textContent=`あと ${battle.remainingItches}か所`
+  document.querySelector('#flea-count')!.textContent=tr(`あと ${battle.remainingFleas}匹`)
+  document.querySelector('#itch-count')!.textContent=tr(`あと ${battle.remainingItches}か所`)
   const clasps=document.querySelector<HTMLElement>('#clasp-count')
   if(clasps) {
     clasps.hidden=!battle.remainingClasps
-    clasps.textContent=`留め具 あと ${battle.remainingClasps}個`
+    clasps.textContent=tr(`留め具 あと ${battle.remainingClasps}個`)
   }
   const covers=document.querySelector<HTMLElement>('#cover-count')
   if(covers) {
     covers.hidden=!battle.remainingCovers
-    covers.textContent=`めくる場所 あと ${battle.remainingCovers}か所`
+    covers.textContent=tr(`めくる場所 あと ${battle.remainingCovers}か所`)
   }
   if(battle.act) {
-    document.querySelector('#act-order')!.textContent=battle.act.order
-    document.querySelector('#act-timer')!.textContent=`残り ${battle.actTime}秒`
+    document.querySelector('#act-order')!.textContent=tr(battle.act.order)
+    document.querySelector('#act-timer')!.textContent=tr(`残り ${battle.actTime}秒`)
     document.querySelector<HTMLElement>('#act-retry')!.hidden=!battle.retryRequired
   }
   const fever=document.querySelector<HTMLButtonElement>('[data-action=fever]')
   if(fever) {
     fever.disabled=!battle.feverReady
     fever.classList.toggle('fever-active',feverLeft>0)
-    document.querySelector<HTMLElement>('#fever-state')!.textContent=feverLeft?`${feverLeft}秒`:battle.feverReady?'発動！':`${battle.charge}%`
+    document.querySelector<HTMLElement>('#fever-state')!.textContent=tr(feverLeft?`${feverLeft}秒`:battle.feverReady?'発動！':`${battle.charge}%`)
     document.querySelector<HTMLMeterElement>('#fever-meter')!.value=battle.charge
   }
   const clock=document.querySelector<HTMLElement>('#attack-clock')
   if(clock) clock.innerHTML=`<strong>残り ${battle.timeLeft}秒</strong><strong>${pointsText(battle.points)}点</strong>${battle.chain>1?`<span>${battle.chain}コンボ</span>`:''}`
+  if(clock) localize(clock)
+  game.dataset.fever=String(feverLeft>0)
   const hint=document.querySelector<HTMLElement>('#battle-hint')!
-  hint.textContent=battle.hint
+  hint.textContent=tr(battle.hint)
   hint.classList.toggle('combo-cue',battle.hint.startsWith('いま！')||battle.hint==='かき出しコンボ！')
 }
 
@@ -546,6 +571,7 @@ function enterBattle(p: TownPerson,mode: BattleMode='story') {
   }
   battle=new Battle(p,trial?1:level(),mode,e=>audio.play(e),showTip,subdued)
   go('battle')
+  if(p.id==='royal'||p.id==='luruka') audio.play('boss')
 }
 
 function finishBattle() {
@@ -602,9 +628,13 @@ function closePanel() {
 }
 
 function advance() {
-  if(screen==='intro') {
+  if(screen==='magonote') {
+    if(explanation===1) audio.play('shift')
+    if(explanation===2) go('intro')
+    else { explanation++; sceneTime=0; render() }
+  } else if(screen==='intro') {
     if(intro===opening.length-1) startTown()
-    else { intro++; sceneTime=0; render() }
+    else { intro++; sceneTime=0; if(intro===2) audio.play('shift'); render() }
   } else if(screen==='arrival') {
     if(arrivalLine+1===arrival.length) openPortal()
     else { arrivalLine++; sceneTime=0; render() }
@@ -641,6 +671,14 @@ function action(id: string) {
   audio.unlock()
   audio.play('select')
   switch(id) {
+    case 'lang-ja':
+    case 'lang-en': {
+      setLanguage(id==='lang-ja'?'ja':'en')
+      render()
+      const languageMenu=panel?panels:overlay
+      languageMenu.querySelector<HTMLElement>('[data-action='+id+']')?.focus({preventScroll:true})
+      break
+    }
     case 'start':
       if(save.started) { newConfirm=true; renderPanel() }
       else startNew()
@@ -661,7 +699,8 @@ function action(id: string) {
     case 'dog-check': if(save.demonEnded&&realm==='demon') go('dog-ticket'); break
     case 'story-title': location.assign(location.pathname); break
     case 'skip':
-      if(screen==='intro') startTown()
+      if(screen==='magonote') go('intro')
+      else if(screen==='intro') startTown()
       else if(screen==='arrival') openPortal()
       else if(screen==='knight-story') go('town')
       else if(screen==='demon-ending') finishDemonEnding()
@@ -725,6 +764,7 @@ panels.addEventListener('change',e=>{
   if(input.name==='effects') audio.play('hit')
   if(input.name==='subdued') {
     save.subdued=input.checked
+    document.documentElement.classList.toggle('reduce-motion',subdued())
     persist(save)
   }
 })
@@ -743,7 +783,7 @@ window.addEventListener('keydown',e=>{
     return
   }
   if(e.code==='Enter' && !e.repeat && !panel&&!newConfirm &&
-    !(e.target instanceof HTMLButtonElement) && (screen==='intro'||screen==='ending'||screen==='arrival'||screen==='demon-title'||screen==='knight-story'||screen==='demon-ending'||screen==='dog-ticket'||dialogue)) {
+    !(e.target instanceof HTMLButtonElement) && (screen==='intro'||screen==='magonote'||screen==='ending'||screen==='arrival'||screen==='demon-title'||screen==='knight-story'||screen==='demon-ending'||screen==='dog-ticket'||dialogue)) {
     e.preventDefault()
     action('next')
   }
@@ -943,10 +983,14 @@ function frame(now: number) {
   }
   const demonTheme=player.y>=860?'demonVillage':player.y>=602?'demonForest':player.y>=433?'demonRoad':'demonCastle'
   const theme=screen==='battle'?battle?.challenge?'challenge':['royal','luruka'].includes(battle?.person.id??'')?'boss':'battle'
-    :screen==='title'||screen==='intro'?'title':realm==='demon'?demonTheme:'town'
+    :screen==='title'||screen==='intro'||screen==='magonote'?'title':realm==='demon'?demonTheme:'town'
   audio.tick(theme,!!panel||newConfirm,(battle?.feverTime??0)>0)
-  if(screen==='title'||(screen==='intro'&&intro===0)) {
-    backdrop(c,canvas.width,canvas.height,elapsed,screen==='intro')
+  if(screen==='title') {
+    titleScene(c,canvas.width,canvas.height,subdued()?0:sceneTime)
+  } else if(screen==='magonote') {
+    magonoteScene(c,canvas.width,canvas.height,explanation,subdued()?1.25:sceneTime)
+  } else if(screen==='intro'&&intro===0) {
+    backdrop(c,canvas.width,canvas.height,subdued()?0:elapsed,true)
   } else if(screen==='battle') battle?.draw(c)
   else if(screen==='demon-summary') waitingScene(c,canvas.width,canvas.height,subdued()?0:elapsed)
   else {
@@ -970,7 +1014,9 @@ function frame(now: number) {
       c.save()
       c.translate(shake,0)
       town(c,cam,townPlayer,people,save.rescued,elapsed,moving,facing,{
-        gateOpening,follower,legendary:level()>=5&&!subdued(),proud:screen==='ending'||screen==='summary'||(screen==='intro'&&intro===2),
+        gateOpening,follower,reduced:subdued(),
+        speaker:dialogue?.kind==='entry'&&dialogue.person.entry[dialogue.line]?.speaker===dialogue.person.name?dialogue.person.id:undefined,
+        legendary:level()>=5&&!subdued(),proud:screen==='ending'||screen==='summary'||(screen==='intro'&&intro===2),
       })
       if(screen==='arrival'||save.demonGate) kingdomArrival(c,cam,screen==='arrival'?arrivalLine:-1,screen==='arrival'?sceneTime:elapsed,subdued())
       c.restore()
@@ -987,11 +1033,13 @@ function frame(now: number) {
       personArt(c,people[1],player.x-cam.x+37,player.y-cam.y+16,0,true)
     }
     if(focus) c.restore()
+    ambient(c,cam,drawRealm,elapsed,subdued(),screen==='ending'||screen==='summary'||screen==='demon-ending')
     if(screen==='town') updateGuide(cam)
   }
   requestAnimationFrame(frame)
 }
 narrow.addEventListener('change',()=>{ resetInput(); sizeCanvas() })
+reducedMotion.addEventListener('change',()=>document.documentElement.classList.toggle('reduce-motion',subdued()))
 sizeCanvas()
 render()
 requestAnimationFrame(frame)
