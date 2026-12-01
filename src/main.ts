@@ -472,7 +472,16 @@ function renderPanel() {
       <dt>ノミをたたく</dt><dd>着地して白い足元が出たら、ノミをタップかクリック。</dd>
       <dt>背中をかく</dt><dd>光るところを押したまま、左右か上下に短く往復。</dd>
       <dt>かきかきフィーバー</dt><dd>Lv5から、ゲージが満ちたらボタンかFキーで発動。</dd>
-      </dl>${button('close','もどる','primary')}`
+      </dl>
+      <details lang="en">
+        <summary>Quick start (English)</summary>
+        <dl class="instructions">
+          <dt>Move</dt><dd>Use the arrow keys, WASD, or the on-screen pad. Walk up to the baker to begin.</dd>
+          <dt>Hit fleas</dt><dd>Click or tap when a flea lands and white marks appear.</dd>
+          <dt>Scratch itches</dt><dd>Drag back and forth over a glowing spot.</dd>
+        </dl>
+      </details>
+      ${button('close','もどる','primary')}`
   } else if(panel==='journal') {
     title='図鑑・記録'
     content=journalUi()
